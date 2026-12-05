@@ -216,6 +216,12 @@
 					"$(inherited)",
 					"$(SRCROOT)/../build/Frameworks",
 				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../wda/PrivateHeaders/AccessibilityUtilities",
+					"$(SRCROOT)/../wda/PrivateHeaders/TextInput",
+					"$(SRCROOT)/../wda/PrivateHeaders/UIKitCore",
+				);
 				INFOPLIST_FILE = WDAStandalone/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -236,6 +242,12 @@
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/../build/Frameworks",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../wda/PrivateHeaders/AccessibilityUtilities",
+					"$(SRCROOT)/../wda/PrivateHeaders/TextInput",
+					"$(SRCROOT)/../wda/PrivateHeaders/UIKitCore",
 				);
 				INFOPLIST_FILE = WDAStandalone/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
