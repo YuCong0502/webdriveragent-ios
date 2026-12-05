@@ -101,9 +101,30 @@ workflows:
           # dyld 加载 XCTest 时必须同时加载这两个框架，包里缺了它们就会在
           # main() 之前报 "Library not loaded" 直接退出，不留崩溃日志和 wda.log。
           # 构建 #13 的闪退就是这个原因。所以这三个框架必须一起打进包里。
-          XTESTCORE_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "XCTestCore.framework" -type d | head -1)
-          XCUIAUTOMATION_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "XCUIAutomation.framework" -type d | head -1)
-          XCTAUTOMATIONSUPPORT_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "XCTAutomationSupport.framework" -type d | head -1)
+          # 注意：Xcode 16.4 的 Platforms/iPhoneOS.platform/Developer/Library/Frameworks
+          # 里只有 LiveExecutionResultsLogger、StoreKitTest、Testing、XCTest、XCUIAutomation，
+          # 没有 XCTestCore（构建 #14 失败原因）。XCTestCore 在 PrivateFrameworks
+          # 或共享 Developer 目录里，所以用 find 在多个位置找，优先平台目录的设备版。
+          find_fw() {
+            local name="$1"
+            local p
+            p=$(find "$PLATFORM_PATH/Developer/Library/PrivateFrameworks" "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "$name" -type d 2>/dev/null | head -1)
+            if [ -z "$p" ]; then
+              p=$(find "$PLATFORM_PATH" -maxdepth 6 -name "$name" -type d 2>/dev/null | head -1)
+            fi
+            if [ -z "$p" ]; then
+              local dev_root
+              dev_root=$(dirname "$(dirname "$PLATFORM_PATH")")
+              p=$(find "$dev_root/Library/PrivateFrameworks" "$dev_root/Library/Frameworks" -maxdepth 1 -name "$name" -type d 2>/dev/null | head -1)
+            fi
+            echo "$p"
+          }
+          XTESTCORE_FW=$(find_fw "XCTestCore.framework")
+          XCUIAUTOMATION_FW=$(find_fw "XCUIAutomation.framework")
+          XCTAUTOMATIONSUPPORT_FW=$(find_fw "XCTAutomationSupport.framework")
+          echo "Found XCTestCore: ${XTESTCORE_FW:-(none)}"
+          echo "Found XCUIAutomation: ${XCUIAUTOMATION_FW:-(none)}"
+          echo "Found XCTAutomationSupport: ${XCTAUTOMATIONSUPPORT_FW:-(none)}"
           test -n "$XCTEST_FW" || (echo "ERROR: XCTest.framework not found under $PLATFORM_PATH/Developer/Library/Frameworks" && ls "$PLATFORM_PATH/Developer/Library/Frameworks" && exit 1)
           cp -r "$XCTEST_FW" "$APP_PATH/Frameworks/"
           if [ -n "$XTESTCORE_FW" ]; then cp -r "$XTESTCORE_FW" "$APP_PATH/Frameworks/"; echo "XCTestCore.framework embedded."; else echo "ERROR: XCTestCore.framework not found" && ls "$PLATFORM_PATH/Developer/Library/Frameworks" && exit 1; fi
