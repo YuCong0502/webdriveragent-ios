@@ -20,6 +20,8 @@ static const NSInteger kWDAServerPort = 8100;
 @property (strong, nonatomic) UILabel *addressLabel;
 @property (strong, nonatomic) UIView *statusDot;
 @property (strong, nonatomic) CAGradientLayer *gradientLayer;
+@property (strong, nonatomic) UITextView *logTextView;
+@property (strong, nonatomic) NSTimer *logTimer;
 
 @end
 
@@ -31,6 +33,16 @@ static const NSInteger kWDAServerPort = 8100;
     [self setupBackground];
     [self setupContent];
     [self refreshAddresses];
+    [self refreshLog];
+    __weak typeof(self) weakSelf = self;
+    self.logTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer *timer) {
+        [weakSelf refreshLog];
+    }];
+}
+
+- (void)dealloc
+{
+    [self.logTimer invalidate];
 }
 
 - (void)setStatusText:(NSString *)statusText
@@ -125,6 +137,34 @@ static const NSInteger kWDAServerPort = 8100;
     hintLabel.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:hintLabel];
 
+    // Built-in crash / startup log viewer.
+    UILabel *logHeaderLabel = [[UILabel alloc] init];
+    logHeaderLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    logHeaderLabel.text = @"运行日志";
+    logHeaderLabel.font = [UIFont boldSystemFontOfSize:13];
+    logHeaderLabel.textColor = muted;
+    [self.view addSubview:logHeaderLabel];
+
+    UIButton *shareButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    shareButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [shareButton setTitle:@"分享日志" forState:UIControlStateNormal];
+    shareButton.titleLabel.font = [UIFont systemFontOfSize:13];
+    [shareButton setTitleColor:cyan forState:UIControlStateNormal];
+    [shareButton addTarget:self action:@selector(shareLog) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:shareButton];
+
+    self.logTextView = [[UITextView alloc] init];
+    self.logTextView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.logTextView.editable = NO;
+    self.logTextView.selectable = YES;
+    self.logTextView.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    self.logTextView.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
+    self.logTextView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
+    self.logTextView.layer.cornerRadius = 8;
+    self.logTextView.textContainerInset = UIEdgeInsetsMake(8, 8, 8, 8);
+    self.logTextView.text = @"正在加载日志…";
+    [self.view addSubview:self.logTextView];
+
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [iconView.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
@@ -158,9 +198,57 @@ static const NSInteger kWDAServerPort = 8100;
         [self.addressLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:24],
         [self.addressLabel.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-24],
 
+        [logHeaderLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+        [logHeaderLabel.topAnchor constraintEqualToAnchor:self.addressLabel.bottomAnchor constant:22],
+
+        [shareButton.centerYAnchor constraintEqualToAnchor:logHeaderLabel.centerYAnchor],
+        [shareButton.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+
+        [self.logTextView.topAnchor constraintEqualToAnchor:logHeaderLabel.bottomAnchor constant:8],
+        [self.logTextView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+        [self.logTextView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+        [self.logTextView.bottomAnchor constraintEqualToAnchor:hintLabel.topAnchor constant:-12],
+
         [hintLabel.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
         [hintLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-28],
     ]];
+}
+
+#pragma mark - Crash / startup log
+
+static NSString *WDALogFilePath(void)
+{
+    NSArray<NSString *> *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    return [paths.firstObject stringByAppendingPathComponent:@"wda.log"];
+}
+
+/// Show the last ~40 lines of Documents/wda.log, scrolled to the bottom.
+- (void)refreshLog
+{
+    NSString *path = WDALogFilePath();
+    NSString *content = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    if (!content || content.length == 0) {
+        self.logTextView.text = @"（暂无日志：如果 App 点开就闪退且这里一直是空的，说明 App 在启动代码运行前就死了，很可能是系统加载框架失败。请在「文件」App 里查看 WebDriverAgent 的 wda.log，或者去设置 → 隐私与安全性 → 分析与改进 → 分析数据里找 WebDriverAgent 的崩溃报告。）";
+        return;
+    }
+    NSArray<NSString *> *lines = [content componentsSeparatedByString:@"\n"];
+    if (lines.count > 40) {
+        lines = [lines subarrayWithRange:NSMakeRange(lines.count - 40, 40)];
+    }
+    self.logTextView.text = [lines componentsJoinedByString:@"\n"];
+    NSRange bottom = NSMakeRange(self.logTextView.text.length, 0);
+    [self.logTextView scrollRangeToVisible:bottom];
+}
+
+/// Share the full log file (also readable in the Files app via File Sharing).
+- (void)shareLog
+{
+    NSString *path = WDALogFilePath();
+    NSURL *url = [NSURL fileURLWithPath:path];
+    UIActivityViewController *vc = [[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+    vc.popoverPresentationController.sourceView = self.view;
+    vc.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width / 2, self.view.bounds.size.height / 2, 1, 1);
+    [self presentViewController:vc animated:YES completion:nil];
 }
 
 /// Draw a phone outline with three radiating signal arcs above it.
