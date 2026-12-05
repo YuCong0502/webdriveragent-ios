@@ -52,6 +52,25 @@ workflows:
           # dSYM 只是调试符号，运行时不需要，直接删掉。
           find "$APP_PATH" -name "*.dSYM" -type d -print -exec rm -rf {} +
           echo "dSYM removed."
+      - name: Inject custom app icon
+        script: |
+          APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
+          echo "App found at: $APP_PATH"
+          test -n "$APP_PATH" || (echo "ERROR: Runner.app not found" && exit 1)
+          # Runner 是测试运行器，没有 Assets.xcassets，所以用 Info.plist 的
+          # CFBundleIconFiles 方式让主屏幕显示图标。图标以 base64 文本存在仓库里
+          # （GitHub 连接器只能推纯文本），这里解码后放进 .app。
+          python3 -c "import base64,sys; open(sys.argv[2],'wb').write(base64.b64decode(open(sys.argv[1]).read()))" icon/Icon-60@2x.png.b64 "$APP_PATH/Icon-60@2x.png"
+          python3 -c "import base64,sys; open(sys.argv[2],'wb').write(base64.b64decode(open(sys.argv[1]).read()))" icon/Icon-60@3x.png.b64 "$APP_PATH/Icon-60@3x.png"
+          PLIST="$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleIcons" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles:0 string Icon-60" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :CFBundleIcons:CFBundlePrimaryIcon:UIPrerenderedIcon bool false" "$PLIST"
+          ls -la "$APP_PATH"/Icon-60*.png
+          echo "Icon injected."
       - name: Package unsigned IPA
         script: |
           APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
