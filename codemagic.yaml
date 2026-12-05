@@ -41,6 +41,17 @@ workflows:
           plutil -p "$APP_PATH/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString"
           codesign -dv "$APP_PATH" 2>&1 | head -3 || true
           echo "上面若显示 'code object is not signed' 即为预期：未签名。"
+      - name: Strip dSYM (ldid cannot sign DSYM files)
+        script: |
+          APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
+          echo "App found at: $APP_PATH"
+          test -n "$APP_PATH" || (echo "ERROR: Runner.app not found" && exit 1)
+          # TrollStore 的 ldid 在整包签名时会递归处理所有 Mach-O，遇到
+          # PlugIns/WebDriverAgentRunner.xctest.dSYM 里的 DWARF 文件（MH_DSYM 类型）
+          # 会报 "Unsupported Mach-O type" 导致安装错误 175。
+          # dSYM 只是调试符号，运行时不需要，直接删掉。
+          find "$APP_PATH" -name "*.dSYM" -type d -print -exec rm -rf {} +
+          echo "dSYM removed."
       - name: Package unsigned IPA
         script: |
           APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
