@@ -97,8 +97,18 @@ workflows:
           XCTEST_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "XCTest.framework" -type d | head -1)
           TESTING_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "Testing.framework" -type d | head -1)
           XCTEST_DYLIB=$(find "$PLATFORM_PATH/Developer/usr/lib" -maxdepth 1 -name "libXCTestSwiftSupport.dylib" | head -1)
+          # XCTest.framework 用 LC_REEXPORT_DYLIB 转发 XCTestCore 和 XCUIAutomation：
+          # dyld 加载 XCTest 时必须同时加载这两个框架，包里缺了它们就会在
+          # main() 之前报 "Library not loaded" 直接退出，不留崩溃日志和 wda.log。
+          # 构建 #13 的闪退就是这个原因。所以这三个框架必须一起打进包里。
+          XTESTCORE_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "XCTestCore.framework" -type d | head -1)
+          XCUIAUTOMATION_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "XCUIAutomation.framework" -type d | head -1)
+          XCTAUTOMATIONSUPPORT_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "XCTAutomationSupport.framework" -type d | head -1)
           test -n "$XCTEST_FW" || (echo "ERROR: XCTest.framework not found under $PLATFORM_PATH/Developer/Library/Frameworks" && ls "$PLATFORM_PATH/Developer/Library/Frameworks" && exit 1)
           cp -r "$XCTEST_FW" "$APP_PATH/Frameworks/"
+          if [ -n "$XTESTCORE_FW" ]; then cp -r "$XTESTCORE_FW" "$APP_PATH/Frameworks/"; echo "XCTestCore.framework embedded."; else echo "ERROR: XCTestCore.framework not found" && ls "$PLATFORM_PATH/Developer/Library/Frameworks" && exit 1; fi
+          if [ -n "$XCUIAUTOMATION_FW" ]; then cp -r "$XCUIAUTOMATION_FW" "$APP_PATH/Frameworks/"; echo "XCUIAutomation.framework embedded."; else echo "ERROR: XCUIAutomation.framework not found" && ls "$PLATFORM_PATH/Developer/Library/Frameworks" && exit 1; fi
+          if [ -n "$XCTAUTOMATIONSUPPORT_FW" ]; then cp -r "$XCTAUTOMATIONSUPPORT_FW" "$APP_PATH/Frameworks/"; echo "XCTAutomationSupport.framework embedded."; else echo "NOTE: XCTAutomationSupport.framework not found in SDK, skipped (weak dep)."; fi
           if [ -n "$TESTING_FW" ]; then cp -r "$TESTING_FW" "$APP_PATH/Frameworks/"; echo "Testing.framework embedded."; else echo "NOTE: Testing.framework not found in SDK, skipped."; fi
           if [ -n "$XCTEST_DYLIB" ]; then cp "$XCTEST_DYLIB" "$APP_PATH/Frameworks/"; echo "libXCTestSwiftSupport.dylib embedded."; else echo "NOTE: libXCTestSwiftSupport.dylib not found in SDK, skipped."; fi
           echo "Frameworks now in .app:"
