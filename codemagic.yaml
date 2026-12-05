@@ -52,6 +52,18 @@ workflows:
           # dSYM 只是调试符号，运行时不需要，直接删掉。
           find "$APP_PATH" -name "*.dSYM" -type d -print -exec rm -rf {} +
           echo "dSYM removed."
+      - name: Remove embedded XC frameworks (use device XCTest)
+        script: |
+          APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
+          echo "App found at: $APP_PATH"
+          test -n "$APP_PATH" || (echo "ERROR: Runner.app not found" && exit 1)
+          # Appium 官方文档（Run Preinstalled WDA）：预装的 Runner 不应自带
+          # Frameworks/XC*.framework，应使用设备自带的 XCTest 框架。
+          # 自带 XC 框架会让 runner 在启动 HTTP 服务前就退出（点图标闪退回桌面）。
+          rm -rf "$APP_PATH"/Frameworks/XC*.framework
+          echo "Remaining Frameworks:"
+          ls "$APP_PATH/Frameworks/" || echo "(none)"
+          echo "XC frameworks removed."
       - name: Inject custom app icon
         script: |
           APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
