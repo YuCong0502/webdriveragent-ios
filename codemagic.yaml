@@ -17,7 +17,7 @@ workflows:
     scripts:
       - name: Clone WebDriverAgent 8.9.1
         script: |
-          git clone --depth 1 --branch 8.9.1 https://github.com/appium/WebDriverAgent.git wda
+          git clone --depth 1 --branch v8.9.1 https://github.com/appium/WebDriverAgent.git wda
           cd wda && git rev-parse HEAD && ls WebDriverAgent.xcodeproj
       - name: Build WebDriverAgentRunner for device (unsigned)
         script: |
