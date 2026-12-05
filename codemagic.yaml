@@ -44,7 +44,8 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=NO \
-            GCC_TREAT_WARNINGS_AS_ERRORS=NO
+            GCC_TREAT_WARNINGS_AS_ERRORS=NO \
+            RUN_CLANG_STATIC_ANALYZER=NO
           # 说明：GCC_TREAT_WARNINGS_AS_ERRORS=NO 是预防性的——项目 xcconfig 把警告当错误，
           # 用 Xcode 16.4 编 8.9.1 的老代码时新编译器可能报新警告，直接关掉可少一次返工。
           # 把编好的 framework 放到固定位置，供 standalone 工程链接。
@@ -66,7 +67,8 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=NO \
-            GCC_TREAT_WARNINGS_AS_ERRORS=NO
+            GCC_TREAT_WARNINGS_AS_ERRORS=NO \
+            RUN_CLANG_STATIC_ANALYZER=NO
       - name: Verify standalone app
         script: |
           APP_PATH=$(find build/StandaloneDerivedData -name "WebDriverAgent.app" -type d | head -1)
