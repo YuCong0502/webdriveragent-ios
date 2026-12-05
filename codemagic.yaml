@@ -1,6 +1,19 @@
-# WebDriverAgent 8.9.1 — 未签名 IPA 构建（Codemagic）
-# 目标：iOS 16.6 / iPadOS 16.4（Dopamine 越狱）+ TrollStore 安装，不用 Apple ID。
-# 本仓库只放构建配置；WDA 源码在构建时从官方仓库克隆（省得往这里推 519 个文件）。
+# WebDriverAgent 8.9.1 — 独立版（standalone）未签名 IPA 构建（Codemagic）
+# 目标：iOS 16.6 / iPadOS 16.4（Dopamine 越狱）+ TrollStore 安装，不用 Apple ID，不用电脑。
+#
+# 背景：官方 WDA 是 XCTest 测试运行器，点图标启动后因无测试会话而直接退出
+# （无崩溃日志）。本构建改成独立 App：点开即启动 FBWebServer（端口 8100）
+# 并常驻显示状态页。做法分两步：
+#   1. 用官方项目先编出 WebDriverAgentLib.framework；
+#   2. 再编 standalone/WDAStandalone.xcodeproj（最小 App，只含 AppDelegate +
+#      状态页，链接 WebDriverAgentLib.framework，启动时调用 FBWebServer）。
+# 本仓库只放构建配置和 standalone 源码；WDA 源码在构建时从官方仓库克隆。
+#
+# 重要：不要删 XC 框架。Runner / xctest / WebDriverAgentLib 都通过
+# @rpath/XCTest.framework/XCTest 链接 XCTest，设备上的系统 Developer 路径
+# 未必有它，所以必须把 XCTest.framework、libXCTestSwiftSupport.dylib、
+# Testing.framework 一起打进 .app 的 Frameworks/ 里（构建 #5 删掉它们是错的）。
+#
 # 版本选择依据（Appium 官方兼容表）：
 #   iOS 16.4–16.x 完整支持的 WDA 是 4.13.1–8.9.1，这里取其上限 8.9.1；
 #   WDA 8.9.1 的完整 Xcode 支持范围是 14.0–16.x。
@@ -19,13 +32,14 @@ workflows:
         script: |
           git clone --depth 1 --branch v8.9.1 https://github.com/appium/WebDriverAgent.git wda
           cd wda && git rev-parse HEAD && ls WebDriverAgent.xcodeproj
-      - name: Build WebDriverAgentRunner for device (unsigned)
+      - name: Build WebDriverAgentLib.framework (unsigned)
         script: |
-          xcodebuild build-for-testing \
+          xcodebuild build \
             -project wda/WebDriverAgent.xcodeproj \
-            -scheme WebDriverAgentRunner \
+            -target WebDriverAgentLib \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
+            -configuration Release \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
@@ -33,43 +47,77 @@ workflows:
             GCC_TREAT_WARNINGS_AS_ERRORS=NO
           # 说明：GCC_TREAT_WARNINGS_AS_ERRORS=NO 是预防性的——项目 xcconfig 把警告当错误，
           # 用 Xcode 16.4 编 8.9.1 的老代码时新编译器可能报新警告，直接关掉可少一次返工。
-      - name: Verify unsigned Runner app
+          # 把编好的 framework 放到固定位置，供 standalone 工程链接。
+          mkdir -p build/Frameworks
+          LIB_FW=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "WebDriverAgentLib.framework" -type d | head -1)
+          test -n "$LIB_FW" || (echo "ERROR: WebDriverAgentLib.framework not built" && find build/DerivedData/Build/Products -maxdepth 2 | head -20 && exit 1)
+          rm -rf build/Frameworks/WebDriverAgentLib.framework
+          cp -r "$LIB_FW" build/Frameworks/
+          ls -la build/Frameworks/WebDriverAgentLib.framework/WebDriverAgentLib
+      - name: Build standalone WDA app (unsigned)
         script: |
-          APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
+          xcodebuild build \
+            -project standalone/WDAStandalone.xcodeproj \
+            -target WDAStandalone \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/StandaloneDerivedData \
+            -configuration Release \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO \
+            GCC_TREAT_WARNINGS_AS_ERRORS=NO
+      - name: Verify standalone app
+        script: |
+          APP_PATH=$(find build/StandaloneDerivedData -name "WebDriverAgent.app" -type d | head -1)
           echo "App found at: $APP_PATH"
-          test -n "$APP_PATH" || (echo "ERROR: Runner.app not found" && exit 1)
-          plutil -p "$APP_PATH/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString"
+          test -n "$APP_PATH" || (echo "ERROR: WebDriverAgent.app not found" && find build/StandaloneDerivedData/Build/Products -maxdepth 2 | head -20 && exit 1)
+          plutil -p "$APP_PATH/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleDisplayName"
           codesign -dv "$APP_PATH" 2>&1 | head -3 || true
           echo "上面若显示 'code object is not signed' 即为预期：未签名。"
+          echo "Linked frameworks (should include WebDriverAgentLib + XCTest):"
+          otool -L "$APP_PATH/WebDriverAgent" | grep -E "WebDriverAgentLib|XCTest" || echo "(otool found neither — check linkage)"
+      - name: Embed required frameworks (KEEP XC frameworks)
+        script: |
+          APP_PATH=$(find build/StandaloneDerivedData -name "WebDriverAgent.app" -type d | head -1)
+          echo "App found at: $APP_PATH"
+          test -n "$APP_PATH" || (echo "ERROR: WebDriverAgent.app not found" && exit 1)
+          mkdir -p "$APP_PATH/Frameworks"
+          # WebDriverAgentLib.framework（第一步编好的）。
+          test -d build/Frameworks/WebDriverAgentLib.framework || (echo "ERROR: build/Frameworks/WebDriverAgentLib.framework missing" && exit 1)
+          cp -r build/Frameworks/WebDriverAgentLib.framework "$APP_PATH/Frameworks/"
+          # XCTest 相关：必须打进包里。Runner / xctest / WebDriverAgentLib 都通过
+          # @rpath/XCTest.framework/XCTest 链接它，而设备上的 /System/Developer、
+          # /Developer 路径未必有 XCTest；构建 #5 删掉它们后启动即因找不到 XCTest
+          # 而失败，所以这里必须保留。
+          PLATFORM_PATH=$(xcrun --sdk iphoneos --show-sdk-platform-path)
+          echo "Platform path: $PLATFORM_PATH"
+          XCTEST_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "XCTest.framework" -type d | head -1)
+          TESTING_FW=$(find "$PLATFORM_PATH/Developer/Library/Frameworks" -maxdepth 1 -name "Testing.framework" -type d | head -1)
+          XCTEST_DYLIB=$(find "$PLATFORM_PATH/Developer/usr/lib" -maxdepth 1 -name "libXCTestSwiftSupport.dylib" | head -1)
+          test -n "$XCTEST_FW" || (echo "ERROR: XCTest.framework not found under $PLATFORM_PATH/Developer/Library/Frameworks" && ls "$PLATFORM_PATH/Developer/Library/Frameworks" && exit 1)
+          cp -r "$XCTEST_FW" "$APP_PATH/Frameworks/"
+          if [ -n "$TESTING_FW" ]; then cp -r "$TESTING_FW" "$APP_PATH/Frameworks/"; echo "Testing.framework embedded."; else echo "NOTE: Testing.framework not found in SDK, skipped."; fi
+          if [ -n "$XCTEST_DYLIB" ]; then cp "$XCTEST_DYLIB" "$APP_PATH/Frameworks/"; echo "libXCTestSwiftSupport.dylib embedded."; else echo "NOTE: libXCTestSwiftSupport.dylib not found in SDK, skipped."; fi
+          echo "Frameworks now in .app:"
+          ls "$APP_PATH/Frameworks/"
       - name: Strip dSYM (ldid cannot sign DSYM files)
         script: |
-          APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
+          APP_PATH=$(find build/StandaloneDerivedData -name "WebDriverAgent.app" -type d | head -1)
           echo "App found at: $APP_PATH"
-          test -n "$APP_PATH" || (echo "ERROR: Runner.app not found" && exit 1)
+          test -n "$APP_PATH" || (echo "ERROR: WebDriverAgent.app not found" && exit 1)
           # TrollStore 的 ldid 在整包签名时会递归处理所有 Mach-O，遇到
-          # PlugIns/WebDriverAgentRunner.xctest.dSYM 里的 DWARF 文件（MH_DSYM 类型）
-          # 会报 "Unsupported Mach-O type" 导致安装错误 175。
-          # dSYM 只是调试符号，运行时不需要，直接删掉。
+          # .dSYM 里的 DWARF 文件（MH_DSYM 类型）会报 "Unsupported Mach-O type"
+          # 导致安装错误 175。独立 App 正常情况下 .app 内没有 .dSYM，
+          # 这里只是兜底清理。
           find "$APP_PATH" -name "*.dSYM" -type d -print -exec rm -rf {} +
-          echo "dSYM removed."
-      - name: Remove embedded XC frameworks (use device XCTest)
-        script: |
-          APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
-          echo "App found at: $APP_PATH"
-          test -n "$APP_PATH" || (echo "ERROR: Runner.app not found" && exit 1)
-          # Appium 官方文档（Run Preinstalled WDA）：预装的 Runner 不应自带
-          # Frameworks/XC*.framework，应使用设备自带的 XCTest 框架。
-          # 自带 XC 框架会让 runner 在启动 HTTP 服务前就退出（点图标闪退回桌面）。
-          rm -rf "$APP_PATH"/Frameworks/XC*.framework
-          echo "Remaining Frameworks:"
-          ls "$APP_PATH/Frameworks/" || echo "(none)"
-          echo "XC frameworks removed."
+          echo "dSYM check done."
       - name: Inject custom app icon
         script: |
-          APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
+          APP_PATH=$(find build/StandaloneDerivedData -name "WebDriverAgent.app" -type d | head -1)
           echo "App found at: $APP_PATH"
-          test -n "$APP_PATH" || (echo "ERROR: Runner.app not found" && exit 1)
-          # Runner 是测试运行器，没有 Assets.xcassets，所以用 Info.plist 的
+          test -n "$APP_PATH" || (echo "ERROR: WebDriverAgent.app not found" && exit 1)
+          # 独立 App 没有 Assets.xcassets，所以用 Info.plist 的
           # CFBundleIconFiles 方式让主屏幕显示图标。图标以 base64 文本存在仓库里
           # （GitHub 连接器只能推纯文本），这里解码后放进 .app。
           python3 -c "import base64,sys; open(sys.argv[2],'wb').write(base64.b64decode(open(sys.argv[1]).read()))" icon/Icon-60@2x.png.b64 "$APP_PATH/Icon-60@2x.png"
@@ -85,9 +133,9 @@ workflows:
           echo "Icon injected."
       - name: Package unsigned IPA
         script: |
-          APP_PATH=$(find build/DerivedData -name "WebDriverAgentRunner-Runner.app" -type d | head -1)
+          APP_PATH=$(find build/StandaloneDerivedData -name "WebDriverAgent.app" -type d | head -1)
           mkdir -p build/Payload
           cp -r "$APP_PATH" build/Payload/
-          cd build && zip -r WebDriverAgentRunner.ipa Payload/
+          cd build && zip -r WebDriverAgent.ipa Payload/
     artifacts:
       - build/*.ipa
