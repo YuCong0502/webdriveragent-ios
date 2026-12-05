@@ -168,25 +168,35 @@ static void WDAInstallCrashHandlers(void)
     // Mirror the test runner's setUp (WebDriverAgentRunner/UITestingUITests.m).
     // Each call is guarded: these touch private APIs that may fail outside a
     // test session, and a failure here must not kill the app.
-    NSArray<NSString *> *configSteps = @[
-        @"disableRemoteQueryEvaluation",
-        @"configureDefaultKeyboardPreferences",
-        @"disableApplicationUIInterruptionsHandling",
-        @"disableScreenRecordings",
-        @"disableScreenshots",
-    ];
-    for (NSString *step in configSteps) {
-        @try {
-            SEL sel = NSSelectorFromString(step);
-            if ([FBConfiguration respondsToSelector:sel]) {
-                ((void (*)(id, SEL))[FBConfiguration methodForSelector:sel])(FBConfiguration, sel);
-                WDALog(@"FBConfiguration %@ OK", step);
-            } else {
-                WDALog(@"FBConfiguration %@ skipped (not available)", step);
-            }
-        } @catch (NSException *e) {
-            WDALog(@"FBConfiguration %@ FAILED: %@ — %@", step, e.name, e.reason);
-        }
+    @try {
+        [FBConfiguration disableRemoteQueryEvaluation];
+        WDALog(@"FBConfiguration disableRemoteQueryEvaluation OK");
+    } @catch (NSException *e) {
+        WDALog(@"FBConfiguration disableRemoteQueryEvaluation FAILED: %@ — %@", e.name, e.reason);
+    }
+    @try {
+        [FBConfiguration configureDefaultKeyboardPreferences];
+        WDALog(@"FBConfiguration configureDefaultKeyboardPreferences OK");
+    } @catch (NSException *e) {
+        WDALog(@"FBConfiguration configureDefaultKeyboardPreferences FAILED: %@ — %@", e.name, e.reason);
+    }
+    @try {
+        [FBConfiguration disableApplicationUIInterruptionsHandling];
+        WDALog(@"FBConfiguration disableApplicationUIInterruptionsHandling OK");
+    } @catch (NSException *e) {
+        WDALog(@"FBConfiguration disableApplicationUIInterruptionsHandling FAILED: %@ — %@", e.name, e.reason);
+    }
+    @try {
+        [FBConfiguration disableScreenRecordings];
+        WDALog(@"FBConfiguration disableScreenRecordings OK");
+    } @catch (NSException *e) {
+        WDALog(@"FBConfiguration disableScreenRecordings FAILED: %@ — %@", e.name, e.reason);
+    }
+    @try {
+        [FBConfiguration disableScreenshots];
+        WDALog(@"FBConfiguration disableScreenshots OK");
+    } @catch (NSException *e) {
+        WDALog(@"FBConfiguration disableScreenshots FAILED: %@ — %@", e.name, e.reason);
     }
 
     self.webServer = [[FBWebServer alloc] init];
