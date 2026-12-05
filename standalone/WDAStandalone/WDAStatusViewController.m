@@ -10,6 +10,7 @@
 #import <ifaddrs.h>
 #import <arpa/inet.h>
 #import <net/if.h>
+#import <netinet/in.h>
 
 static const NSInteger kWDAServerPort = 8100;
 
@@ -18,6 +19,7 @@ static const NSInteger kWDAServerPort = 8100;
 @property (strong, nonatomic) UILabel *statusLabel;
 @property (strong, nonatomic) UILabel *addressLabel;
 @property (strong, nonatomic) UIView *statusDot;
+@property (strong, nonatomic) CAGradientLayer *gradientLayer;
 
 @end
 
@@ -40,12 +42,17 @@ static const NSInteger kWDAServerPort = 8100;
 
 #pragma mark - UI
 
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    self.gradientLayer.frame = self.view.bounds;
+}
+
 - (void)setupBackground
 {
     self.view.backgroundColor = [UIColor colorWithRed:0.04 green:0.10 blue:0.18 alpha:1.0];
     CAGradientLayer *gradient = [CAGradientLayer layer];
     gradient.frame = self.view.bounds;
-    gradient.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
     gradient.colors = @[
         (id)[UIColor colorWithRed:0.03 green:0.09 blue:0.17 alpha:1.0].CGColor,
         (id)[UIColor colorWithRed:0.05 green:0.16 blue:0.28 alpha:1.0].CGColor,
@@ -53,6 +60,7 @@ static const NSInteger kWDAServerPort = 8100;
     ];
     gradient.locations = @[@0.0, @0.55, @1.0];
     [self.view.layer insertSublayer:gradient atIndex:0];
+    self.gradientLayer = gradient;
 }
 
 - (void)setupContent
@@ -182,7 +190,7 @@ static const NSInteger kWDAServerPort = 8100;
     arcs.lineCap = kCALineCapRound;
     UIBezierPath *path = [UIBezierPath bezierPath];
     CGPoint center = CGPointMake(60, 108);
-    for (CGFloat r in @[@22, @34, @46]) {
+    for (NSNumber *r in @[@22, @34, @46]) {
         [path addArcWithCenter:center radius:r.floatValue startAngle:-M_PI * 0.78 endAngle:-M_PI * 0.22 clockwise:YES];
     }
     arcs.path = path.CGPath;
@@ -248,7 +256,7 @@ static const NSInteger kWDAServerPort = 8100;
         if (prefix && ![name hasPrefix:prefix]) {
             continue;
         }
-        char buffer[INET_ADDRSTEXTLEN];
+        char buffer[INET_ADDRSTRLEN];
         struct sockaddr_in *addr = (struct sockaddr_in *)cursor->ifa_addr;
         if (inet_ntop(AF_INET, &addr->sin_addr, buffer, sizeof(buffer))) {
             result = [NSString stringWithUTF8String:buffer];
