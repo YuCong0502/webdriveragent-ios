@@ -36,7 +36,7 @@ workflows:
         script: |
           xcodebuild build \
             -project wda/WebDriverAgent.xcodeproj \
-            -target WebDriverAgentLib \
+            -scheme WebDriverAgentLib \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             -configuration Release \
@@ -58,7 +58,7 @@ workflows:
         script: |
           xcodebuild build \
             -project standalone/WDAStandalone.xcodeproj \
-            -target WDAStandalone \
+            -scheme WDAStandalone \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/StandaloneDerivedData \
             -configuration Release \
